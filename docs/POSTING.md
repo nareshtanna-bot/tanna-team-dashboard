@@ -46,12 +46,14 @@ Expect `{"ok":true,"section":"headlines","stored":"blob"}` and `HTTP 200`. `curl
 
 Items in the committed `status.json` (`needsYou`, `requests`, `queue`) can be closed by a bot post without a repo edit.
 
-How it works (`lib/status.js`, `mergeStatus`): each bot file's `needsYou`, `requests` and `queue` entries are merged **by `id`**, and a posted entry replaces the committed one. `openNeedsYou` then drops any `needsYou` entry whose status is `done` or `delivered`, or whose id matches a closed request, and moves it to the timeline as `done:<id>`.
+How it works (`lib/status.js`, `mergeStatus`): when a bot file includes a `needsYou` array, that array replaces the top-level items owned by that bot (the card id or name, matched to `bot`, or `owner` when `bot` is blank). Items owned by other bots, and items with no owner, stay. Omitting `needsYou` leaves that bot's items in place. An empty array clears them. A posted entry with the same id replaces the committed one and keeps replies already stored on it. `requests` and `queue` still merge by id. `openNeedsYou` then drops any `needsYou` entry whose status is `done` or `delivered`, or whose id matches a closed request, and moves it to the timeline as `done:<id>`.
+
+Leaving an owned item out of an explicit `needsYou` array removes it from the open list. That removal is not a completion. To record one, include the item with status `done` or `delivered`.
 
 To close one:
 
-1. POST the bot's full status JSON to `/api/status` (the whole file is replaced, so keep every other field and open item).
-2. Include an entry with the **same id** as the committed item and `"status": "done"`, for example:
+1. POST the bot's full status JSON to `/api/status` (the whole file is replaced, so keep every other field).
+2. Include the open items this bot still needs, plus an entry with the **same id** as the committed item and `"status": "done"`, for example:
 
 ```json
 { "id": "merge-pr-1", "title": "Merge PR #1 (Mission Control)", "status": "done" }
