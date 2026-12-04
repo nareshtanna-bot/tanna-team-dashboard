@@ -99,7 +99,7 @@ curl -sS -X POST "https://tanna-team-dashboard.vercel.app/api/status" \
   }'
 ```
 
-`id` is 2–32 characters, lowercase letters, numbers, and hyphens. One file per bot. A later post from the same id replaces that bot and merges `needsYou`, `requests`, `routines`, `queue`, `trips`, and `activity` by id. `status` is `working`, `idle`, or `blocked` (`active` and `pending_goals` from older posts are still accepted). `task` may also be sent as `working_on`.
+`id` is 2–32 characters, lowercase letters, numbers, and hyphens. One file per bot. A later post from the same id replaces that bot. An explicit `needsYou` array replaces that poster's top-level items (an empty array clears them; omitting the field leaves them). An item belongs to the poster when its `bot`, or `owner` when `bot` is blank, matches the card id or name. The same id keeps replies already stored on the item, and keeps status when the new item does not send one. `requests`, `routines`, `queue`, `trips`, and `activity` still merge by id. `status` is `working`, `idle`, or `blocked` (`active` and `pending_goals` from older posts are still accepted). `task` may also be sent as `working_on`.
 
 The body is rejected when it contains a dollar amount, a health term (medication, diagnosis, and similar), a secret or long account-like number, a street address, or a parcel PIN / REID / plat book number. The error lists the rule names, not the matched text.
 

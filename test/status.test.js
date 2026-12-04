@@ -56,6 +56,114 @@ test('merge overlays one agent and flags stale bots', () => {
   assert.equal(merged.trips[0].name, 'London');
 });
 
+function needsBoard() {
+  return {
+    updated: '2026-10-01T12:00:00Z',
+    updatedLabel: 'Oct 1, 2026 · 8:00 AM ET',
+    source: 'seed',
+    needsYou: [
+      { id: 'old-flight', title: 'October flight hold', bot: 'Nomad', status: 'waiting' },
+      { id: 'by-id', title: 'Held by card id', bot: 'nomad', status: 'waiting' },
+      { id: 'by-owner', title: 'Held by owner', owner: 'Nomad', status: 'waiting' },
+      { id: 'porter-ask', title: 'Porter item', bot: 'Porter', owner: 'Nomad', status: 'waiting' },
+      { id: 'keep', title: 'Keep this', replies: [{ text: 'Left on the board' }] }
+    ],
+    requests: [{ id: 'ask-1', title: 'An open ask', owner: 'Nomad', status: 'waiting' }],
+    routines: [],
+    queue: [],
+    trips: [],
+    bots: [
+      { id: 'nomad', name: 'Nomad', role: 'Travel', does: 'Plans trips', status: 'idle', task: 'Standing by', next: '', lastActivity: '2026-10-01T12:00:00Z' }
+    ],
+    activity: []
+  };
+}
+
+test('a needsYou repost replaces that poster\'s previous items', () => {
+  const merged = mergeStatus(needsBoard(), [{
+    id: 'nomad',
+    name: 'Nomad',
+    status: 'working',
+    needsYou: [
+      { id: 'fresh', title: 'Pick a hotel' },
+      { id: 'later', title: 'Pick a date', bot: 'Nomad' }
+    ]
+  }], NOW);
+  assert.deepEqual(merged.needsYou.map((item) => item.id), ['porter-ask', 'keep', 'fresh', 'later']);
+  assert.equal(merged.needsYou.find((item) => item.id === 'fresh').bot, 'Nomad');
+  assert.equal(merged.needsYou.find((item) => item.id === 'porter-ask').title, 'Porter item');
+  assert.deepEqual(merged.needsYou.find((item) => item.id === 'keep').replies, [{ text: 'Left on the board' }]);
+  assert.equal(merged.requests.length, 1);
+  assert.equal(merged.requests[0].id, 'ask-1');
+});
+
+test('other posters stay even when a post reuses their item id', () => {
+  const merged = mergeStatus(needsBoard(), [{
+    id: 'nomad',
+    name: 'Nomad',
+    status: 'working',
+    needsYou: [{ id: 'porter-ask', title: 'Taken over', bot: 'Nomad', status: 'waiting' }]
+  }], NOW);
+  const porter = merged.needsYou.find((item) => item.id === 'porter-ask');
+  assert.equal(porter.title, 'Porter item');
+  assert.equal(porter.bot, 'Porter');
+  assert.equal(merged.needsYou.some((item) => item.id === 'old-flight'), false);
+  assert.equal(merged.needsYou.some((item) => item.id === 'keep'), true);
+});
+
+test('a reposted needsYou id keeps its replies and status', () => {
+  const base = needsBoard();
+  base.needsYou.push({
+    id: 'flight',
+    title: 'Pick a flight',
+    bot: 'Nomad',
+    status: 'waiting',
+    reply: 'Morning works',
+    replies: [{ text: 'Morning works' }]
+  });
+  const merged = mergeStatus(base, [{
+    id: 'nomad',
+    name: 'Nomad',
+    status: 'working',
+    needsYou: [{ id: 'flight', title: 'Pick the later flight', bot: 'Nomad', replies: [] }]
+  }], NOW);
+  const flight = merged.needsYou.find((item) => item.id === 'flight');
+  assert.equal(flight.title, 'Pick the later flight');
+  assert.equal(flight.status, 'waiting');
+  assert.equal(flight.reply, 'Morning works');
+  assert.deepEqual(flight.replies, [{ text: 'Morning works' }]);
+  const closed = mergeStatus(base, [{
+    id: 'nomad',
+    name: 'Nomad',
+    status: 'working',
+    needsYou: [{ id: 'flight', title: 'Pick a flight', bot: 'Nomad', status: 'done' }]
+  }], NOW);
+  assert.equal(closed.needsYou.some((item) => item.id === 'flight'), false);
+  assert.ok(closed.activity.some((item) => item.id === 'done:flight'));
+});
+
+test('omitting needsYou leaves that poster\'s items alone', () => {
+  const merged = mergeStatus(needsBoard(), [{
+    id: 'nomad',
+    name: 'Nomad',
+    status: 'working',
+    task: 'Still planning'
+  }], NOW);
+  assert.deepEqual(merged.needsYou.map((item) => item.id), ['old-flight', 'by-id', 'by-owner', 'porter-ask', 'keep']);
+  assert.equal(merged.bots.find((bot) => bot.id === 'nomad').task, 'Still planning');
+});
+
+test('an empty needsYou array clears only that poster', () => {
+  const merged = mergeStatus(needsBoard(), [{
+    id: 'nomad',
+    name: 'Nomad',
+    status: 'idle',
+    needsYou: []
+  }], NOW);
+  assert.deepEqual(merged.needsYou.map((item) => item.id), ['porter-ask', 'keep']);
+  assert.equal(merged.requests[0].title, 'An open ask');
+});
+
 test('done and delivered items leave Needs you and show up as completions', () => {
   const merged = mergeStatus({
     ...seed(),
